@@ -1,0 +1,6 @@
+# Extra dependencies only needed when deploying to Azure.
+# Install with: pip install -r requirements.txt -r requirements-azure.txt
+azure-storage-blob==12.23.1
+azure-identity==1.19.0
+pyodbc==5.1.0
+azure-monitor-opentelemetry==1.6.4

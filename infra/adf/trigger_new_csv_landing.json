@@ -1,0 +1,20 @@
+{
+  "name": "tr_new_csv_in_landing",
+  "properties": {
+    "description": "Event-driven ingestion: fires pl_historical_ingestion whenever a .csv file is uploaded to the 'landing' Blob container, instead of requiring a manual/scheduled run.",
+    "type": "BlobEventsTrigger",
+    "typeProperties": {
+      "blobPathBeginsWith": "/landing/blobs/",
+      "blobPathEndsWith": ".csv",
+      "ignoreEmptyBlobs": true,
+      "scope": "/subscriptions/<subscription-id>/resourceGroups/globant-challenge-rg/providers/Microsoft.Storage/storageAccounts/globantchallengesa",
+      "events": ["Microsoft.Storage.BlobCreated"]
+    },
+    "pipelines": [
+      {
+        "pipelineReference": { "referenceName": "pl_historical_ingestion", "type": "PipelineReference" },
+        "parameters": {}
+      }
+    ]
+  }
+}

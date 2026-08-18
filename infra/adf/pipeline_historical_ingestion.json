@@ -1,0 +1,102 @@
+{
+  "name": "pl_historical_ingestion",
+  "properties": {
+    "description": "Data Ingestion pipeline for the Globant challenge. Orchestrates: 1) copy raw CSVs into the ADLS Gen2 Bronze layer, 2) run the Databricks notebook that produces Silver/Gold, 3) call the REST API to load validated rows into Azure SQL Database (the 'serving' layer the API/Power BI read from for OLTP-style access).",
+    "activities": [
+      {
+        "name": "CopyDepartmentsToBronze",
+        "type": "Copy",
+        "inputs": [{ "referenceName": "ds_landing_departments_csv", "type": "DatasetReference" }],
+        "outputs": [{ "referenceName": "ds_bronze_departments", "type": "DatasetReference" }],
+        "typeProperties": {
+          "source": { "type": "DelimitedTextSource" },
+          "sink": { "type": "DelimitedTextSink" }
+        }
+      },
+      {
+        "name": "CopyJobsToBronze",
+        "type": "Copy",
+        "inputs": [{ "referenceName": "ds_landing_jobs_csv", "type": "DatasetReference" }],
+        "outputs": [{ "referenceName": "ds_bronze_jobs", "type": "DatasetReference" }],
+        "typeProperties": {
+          "source": { "type": "DelimitedTextSource" },
+          "sink": { "type": "DelimitedTextSink" }
+        }
+      },
+      {
+        "name": "CopyHiredEmployeesToBronze",
+        "type": "Copy",
+        "inputs": [{ "referenceName": "ds_landing_hired_employees_csv", "type": "DatasetReference" }],
+        "outputs": [{ "referenceName": "ds_bronze_hired_employees", "type": "DatasetReference" }],
+        "typeProperties": {
+          "source": { "type": "DelimitedTextSource" },
+          "sink": { "type": "DelimitedTextSink" }
+        }
+      },
+      {
+        "name": "RunBronzeToSilverGoldNotebook",
+        "type": "DatabricksNotebook",
+        "dependsOn": [
+          { "activity": "CopyDepartmentsToBronze", "dependencyConditions": ["Succeeded"] },
+          { "activity": "CopyJobsToBronze", "dependencyConditions": ["Succeeded"] },
+          { "activity": "CopyHiredEmployeesToBronze", "dependencyConditions": ["Succeeded"] }
+        ],
+        "linkedServiceName": { "referenceName": "ls_azure_databricks", "type": "LinkedServiceReference" },
+        "typeProperties": {
+          "notebookPath": "/Repos/globant-challenge/bronze_to_silver_gold",
+          "baseParameters": {
+            "storage_account": "globantchallengedl",
+            "year_filter": "2021"
+          }
+        }
+      },
+      {
+        "name": "LoadDepartmentsIntoSqlViaApi",
+        "type": "WebActivity",
+        "dependsOn": [
+          { "activity": "RunBronzeToSilverGoldNotebook", "dependencyConditions": ["Succeeded"] }
+        ],
+        "typeProperties": {
+          "method": "POST",
+          "url": "@pipeline().parameters.api_base_url + '/departments/batch'",
+          "headers": { "Content-Type": "application/json" },
+          "body": "@pipeline().parameters.departments_batch_payload"
+        },
+        "comment": "In practice this Web Activity is called once per batch of up to 1000 rows; for a full historical load, a ForEach activity chunks the Silver Delta table into batches upstream (omitted here for brevity - the REST API itself already enforces the 1-1000 row limit)."
+      },
+      {
+        "name": "LoadJobsIntoSqlViaApi",
+        "type": "WebActivity",
+        "dependsOn": [
+          { "activity": "LoadDepartmentsIntoSqlViaApi", "dependencyConditions": ["Succeeded"] }
+        ],
+        "typeProperties": {
+          "method": "POST",
+          "url": "@pipeline().parameters.api_base_url + '/jobs/batch'",
+          "headers": { "Content-Type": "application/json" },
+          "body": "@pipeline().parameters.jobs_batch_payload"
+        }
+      },
+      {
+        "name": "LoadHiredEmployeesIntoSqlViaApi",
+        "type": "WebActivity",
+        "dependsOn": [
+          { "activity": "LoadJobsIntoSqlViaApi", "dependencyConditions": ["Succeeded"] }
+        ],
+        "typeProperties": {
+          "method": "POST",
+          "url": "@pipeline().parameters.api_base_url + '/hired_employees/batch'",
+          "headers": { "Content-Type": "application/json" },
+          "body": "@pipeline().parameters.hired_employees_batch_payload"
+        }
+      }
+    ],
+    "parameters": {
+      "api_base_url": { "type": "string", "defaultValue": "https://globant-challenge-api.<region>.azurecontainerapps.io" },
+      "departments_batch_payload": { "type": "string" },
+      "jobs_batch_payload": { "type": "string" },
+      "hired_employees_batch_payload": { "type": "string" }
+    },
+    "annotations": ["challenge-1", "data-ingestion"]
+  }
+}

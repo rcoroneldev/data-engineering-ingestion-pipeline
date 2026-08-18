@@ -1,0 +1,30 @@
+version: "3.9"
+
+services:
+  api:
+    build: .
+    ports:
+      - "8000:8000"
+    environment:
+      # Point at the postgres service below. Comment this out (or remove
+      # the service) to fall back to the default local SQLite file.
+      DATABASE_URL: postgresql://globant:globant@db:5432/globant
+    depends_on:
+      - db
+    volumes:
+      - ./backups:/code/backups
+      - ./logs:/code/logs
+
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: globant
+      POSTGRES_PASSWORD: globant
+      POSTGRES_DB: globant
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+
+volumes:
+  pgdata:
