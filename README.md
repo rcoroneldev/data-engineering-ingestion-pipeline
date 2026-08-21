@@ -139,10 +139,68 @@ merging a backup back in without wiping recent writes.
   noted as a "not mandatory but evaluated" item; the codebase is structured
   so a FastAPI dependency could be added to every route without touching the
   business logic in `crud.py`.
-- Challenge #2 (SQL analysis endpoints) — separate scope from Challenge #1.
+- Azure DevOps CI/CD — pipeline defined in `.azure-pipelines/azure-pipelines.yml`
+  but not wired up to a live Azure DevOps project.
+- The on-premise VM (SQL Server 2019) source — deliberately deferred to the
+  very end due to cost; documented step-by-step in `infra/onprem-vm/README.md`.
 
-## Azure deployment (bonus track)
+## Azure deployment — architecture actually built and verified
 
-See **[AZURE.md](AZURE.md)** for the full Azure architecture (Data Factory,
-Databricks medallion Bronze/Silver/Gold, Azure SQL, Key Vault, Monitor,
-DevOps CI/CD) and how it maps onto this codebase.
+### Diseño de Arquitectura de Solución
+
+![Diseño de arquitectura de solución](docs/architecture-design.png)
+
+Este es el diseño original que guió la implementación: ingesta desde un
+origen on-premise (VM + SQL Server 2019) vía Azure Data Factory, hacia
+Data Storage (Data Lake Gen2 con capas Bronze/Silver/Gold + Azure SQL
+Database), procesado con Azure Databricks + Spark, y visualizado con
+Power BI — con Azure DevOps, Key Vault, y Monitor como servicios
+transversales.
+
+Everything below was deployed to real Azure resources and tested against the
+real challenge dataset (12 departments, 183 jobs, 1999 hired_employees →
+1929 valid / 70 rejected), not just designed on paper.
+
+![Arquitectura de solución final](docs/azure-architecture-final.svg)
+
+**End-to-end flow:**
+1. Real CSVs land in Blob Storage (`landing` container)
+2. **Azure Data Factory** — two independent pipelines:
+   - `pl_copy_csv_to_sql`: stages `hired_employees` in a nullable staging
+     table, then a SQL `Script` activity validates (required fields, FK
+     against `departments`/`jobs`, duplicates) and merges only valid rows
+     into the real table — rejects logged to `invalid_records`. (Copy
+     Activity's native "skip incompatible rows" does **not** cover NOT
+     NULL violations, only PK conflicts and type mismatches — confirmed by
+     a real failed run, documented in `infra/adf-direct-copy/`.)
+   - `pl_copy_landing_to_bronze`: raw byte-for-byte copy into the Data
+     Lake's `bronze` container, one folder per table.
+3. **Azure Databricks** (`infra/databricks/challenge1_full_solution.py`)
+   reads Bronze, applies the same validation rules as the REST API, writes
+   validated rows to **Silver** (Delta) plus `*_rejected` audit tables,
+   aggregates into **Gold** (the two Challenge #2 metrics), and syncs
+   Silver → Azure SQL Database via an **anti-join** (not `TRUNCATE`, which
+   would fail against the real Foreign Keys between `hired_employees` and
+   `departments`/`jobs`) — idempotent, safe to re-run.
+4. **Azure SQL Database** — the serving layer, with real NOT NULL / FK
+   constraints (created by SQLAlchemy), auto-pausing Serverless tier.
+5. **Power BI** connects directly to Azure SQL Database (Import mode) —
+   dashboard built with KPI cards, hires-by-department bar chart with an
+   average reference line, a department-share donut, top-10 jobs, and a
+   Matrix (department × job × quarter) with a department slicer.
+6. The **REST API** (Container Apps) runs in parallel as the
+   production/continuous ingestion path — same validation logic, always
+   available independent of ADF/Databricks batch runs.
+
+**Security/ops patterns used throughout:** Key Vault holds every secret
+(SQL password, storage connection strings) referenced by ADF and Databricks
+via Key Vault-backed secret scopes — no plaintext credentials in any
+pipeline/notebook config; Managed Identity + RBAC role assignments (no
+storage account keys) connect Container Apps and ADF to Blob/Data Lake
+Storage; Application Insights + Log Analytics capture request/error
+telemetry from the API.
+
+See **[AZURE.md](AZURE.md)** for the full component-by-component mapping,
+**[DEPLOY_STEP_BY_STEP.md](DEPLOY_STEP_BY_STEP.md)** for the first-time CLI
+deployment walkthrough, and **[infra/onprem-vm/README.md](infra/onprem-vm/README.md)**
+for the deferred on-premise SQL Server 2019 source.

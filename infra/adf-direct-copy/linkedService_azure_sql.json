@@ -1,0 +1,14 @@
+{
+  "name": "ls_azure_sql",
+  "properties": {
+    "type": "AzureSqlDatabase",
+    "typeProperties": {
+      "connectionString": "Integrated Security=False;Encrypt=True;Connection Timeout=30;Data Source=<TU_SQL_SERVER>.database.windows.net;Initial Catalog=<TU_SQL_DB>;User ID=<TU_SQL_ADMIN_USER>",
+      "password": {
+        "type": "AzureKeyVaultSecret",
+        "store": { "referenceName": "ls_key_vault", "type": "LinkedServiceReference" },
+        "secretName": "sql-admin-password"
+      }
+    }
+  }
+}

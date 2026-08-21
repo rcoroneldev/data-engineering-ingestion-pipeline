@@ -1,0 +1,10 @@
+{
+  "name": "ds_landing_departments_binary",
+  "properties": {
+    "type": "Binary",
+    "linkedServiceName": { "referenceName": "ls_landing_blob", "type": "LinkedServiceReference" },
+    "typeProperties": {
+      "location": { "type": "AzureBlobStorageLocation", "container": "landing", "fileName": "departments.csv" }
+    }
+  }
+}

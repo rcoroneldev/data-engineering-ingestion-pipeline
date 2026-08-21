@@ -1,0 +1,8 @@
+{
+  "name": "ds_sql_jobs",
+  "properties": {
+    "type": "AzureSqlTable",
+    "linkedServiceName": { "referenceName": "ls_azure_sql", "type": "LinkedServiceReference" },
+    "typeProperties": { "schema": "dbo", "table": "jobs" }
+  }
+}

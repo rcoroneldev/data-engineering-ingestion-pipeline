@@ -1,0 +1,10 @@
+{
+  "name": "ds_landing_jobs_binary",
+  "properties": {
+    "type": "Binary",
+    "linkedServiceName": { "referenceName": "ls_landing_blob", "type": "LinkedServiceReference" },
+    "typeProperties": {
+      "location": { "type": "AzureBlobStorageLocation", "container": "landing", "fileName": "jobs.csv" }
+    }
+  }
+}

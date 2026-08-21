@@ -1,0 +1,19 @@
+{
+  "name": "ds_landing_hired_employees_csv",
+  "properties": {
+    "type": "DelimitedText",
+    "linkedServiceName": { "referenceName": "ls_landing_blob", "type": "LinkedServiceReference" },
+    "typeProperties": {
+      "location": { "type": "AzureBlobStorageLocation", "container": "landing", "fileName": "hired_employees.csv" },
+      "columnDelimiter": ",",
+      "firstRowAsHeader": false
+    },
+    "schema": [
+      { "name": "Prop_0", "type": "String" },
+      { "name": "Prop_1", "type": "String" },
+      { "name": "Prop_2", "type": "String" },
+      { "name": "Prop_3", "type": "String" },
+      { "name": "Prop_4", "type": "String" }
+    ]
+  }
+}

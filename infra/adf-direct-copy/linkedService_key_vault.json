@@ -1,0 +1,9 @@
+{
+  "name": "ls_key_vault",
+  "properties": {
+    "type": "AzureKeyVault",
+    "typeProperties": {
+      "baseUrl": "https://<TU_KEY_VAULT_NAME>.vault.azure.net/"
+    }
+  }
+}

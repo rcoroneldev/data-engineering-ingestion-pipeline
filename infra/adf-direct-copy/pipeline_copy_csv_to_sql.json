@@ -1,0 +1,116 @@
+{
+  "name": "pl_copy_csv_to_sql",
+  "properties": {
+    "description": "v2: departments/jobs van directo a SQL (sin filas con campos nulos en el dataset real, no necesitan staging). hired_employees pasa primero por una tabla de staging sin restricciones, y un paso de SQL explícito valida (campos requeridos, FK contra departments/jobs) antes de insertar en la tabla final — las filas rechazadas quedan en invalid_records con source='adf_pipeline'.",
+    "activities": [
+      {
+        "name": "SetupStagingTable",
+        "type": "Script",
+        "linkedServiceName": { "referenceName": "ls_azure_sql", "type": "LinkedServiceReference" },
+        "typeProperties": {
+          "scripts": [
+            {
+              "type": "NonQuery",
+              "text": "IF OBJECT_ID('dbo.stg_hired_employees','U') IS NULL BEGIN CREATE TABLE dbo.stg_hired_employees (id INT NULL, name NVARCHAR(255) NULL, [datetime] NVARCHAR(50) NULL, department_id INT NULL, job_id INT NULL); END ELSE BEGIN TRUNCATE TABLE dbo.stg_hired_employees; END"
+            }
+          ],
+          "scriptBlockExecutionTimeout": "01:00:00"
+        }
+      },
+      {
+        "name": "CopyDepartments",
+        "type": "Copy",
+        "inputs": [{ "referenceName": "ds_landing_departments_csv", "type": "DatasetReference" }],
+        "outputs": [{ "referenceName": "ds_sql_departments", "type": "DatasetReference" }],
+        "typeProperties": {
+          "source": { "type": "DelimitedTextSource" },
+          "sink": { "type": "AzureSqlSink", "writeBehavior": "insert" },
+          "enableStaging": false,
+          "enableSkipIncompatibleRow": true,
+          "redirectIncompatibleRowSettings": {
+            "linkedServiceName": { "referenceName": "ls_landing_blob", "type": "LinkedServiceReference" },
+            "path": "logs/adf-rejected/departments"
+          },
+          "translator": {
+            "type": "TabularTranslator",
+            "mappings": [
+              { "source": { "name": "Prop_0" }, "sink": { "name": "id", "type": "Int32" } },
+              { "source": { "name": "Prop_1" }, "sink": { "name": "department", "type": "String" } }
+            ]
+          }
+        }
+      },
+      {
+        "name": "CopyJobs",
+        "type": "Copy",
+        "inputs": [{ "referenceName": "ds_landing_jobs_csv", "type": "DatasetReference" }],
+        "outputs": [{ "referenceName": "ds_sql_jobs", "type": "DatasetReference" }],
+        "typeProperties": {
+          "source": { "type": "DelimitedTextSource" },
+          "sink": { "type": "AzureSqlSink", "writeBehavior": "insert" },
+          "enableStaging": false,
+          "enableSkipIncompatibleRow": true,
+          "redirectIncompatibleRowSettings": {
+            "linkedServiceName": { "referenceName": "ls_landing_blob", "type": "LinkedServiceReference" },
+            "path": "logs/adf-rejected/jobs"
+          },
+          "translator": {
+            "type": "TabularTranslator",
+            "mappings": [
+              { "source": { "name": "Prop_0" }, "sink": { "name": "id", "type": "Int32" } },
+              { "source": { "name": "Prop_1" }, "sink": { "name": "job", "type": "String" } }
+            ]
+          }
+        }
+      },
+      {
+        "name": "CopyHiredEmployeesToStaging",
+        "type": "Copy",
+        "dependsOn": [{ "activity": "SetupStagingTable", "dependencyConditions": ["Succeeded"] }],
+        "inputs": [{ "referenceName": "ds_landing_hired_employees_csv", "type": "DatasetReference" }],
+        "outputs": [{ "referenceName": "ds_sql_stg_hired_employees", "type": "DatasetReference" }],
+        "typeProperties": {
+          "source": { "type": "DelimitedTextSource" },
+          "sink": { "type": "AzureSqlSink", "writeBehavior": "insert" },
+          "enableStaging": false,
+          "translator": {
+            "type": "TabularTranslator",
+            "mappings": [
+              { "source": { "name": "Prop_0" }, "sink": { "name": "id", "type": "Int32" } },
+              { "source": { "name": "Prop_1" }, "sink": { "name": "name", "type": "String" } },
+              { "source": { "name": "Prop_2" }, "sink": { "name": "datetime", "type": "String" } },
+              { "source": { "name": "Prop_3" }, "sink": { "name": "department_id", "type": "Int32" } },
+              { "source": { "name": "Prop_4" }, "sink": { "name": "job_id", "type": "Int32" } }
+            ]
+          }
+        },
+        "comment": "Sin fault-tolerance necesario: stg_hired_employees no tiene restricciones NOT NULL/FK, así que esta copia SIEMPRE tiene éxito, sin importar qué tan 'sucia' esté la fila."
+      },
+      {
+        "name": "MergeHiredEmployees",
+        "type": "Script",
+        "dependsOn": [
+          { "activity": "CopyDepartments", "dependencyConditions": ["Succeeded"] },
+          { "activity": "CopyJobs", "dependencyConditions": ["Succeeded"] },
+          { "activity": "CopyHiredEmployeesToStaging", "dependencyConditions": ["Succeeded"] }
+        ],
+        "linkedServiceName": { "referenceName": "ls_azure_sql", "type": "LinkedServiceReference" },
+        "typeProperties": {
+          "scripts": [
+            {
+              "type": "NonQuery",
+              "text": "INSERT INTO dbo.hired_employees (id, name, [datetime], department_id, job_id) SELECT s.id, s.name, s.[datetime], s.department_id, s.job_id FROM dbo.stg_hired_employees s WHERE s.id IS NOT NULL AND s.name IS NOT NULL AND LTRIM(RTRIM(s.name)) <> '' AND s.[datetime] IS NOT NULL AND s.department_id IS NOT NULL AND s.job_id IS NOT NULL AND EXISTS (SELECT 1 FROM dbo.departments d WHERE d.id = s.department_id) AND EXISTS (SELECT 1 FROM dbo.jobs j WHERE j.id = s.job_id) AND NOT EXISTS (SELECT 1 FROM dbo.hired_employees h WHERE h.id = s.id)"
+            },
+            {
+              "type": "NonQuery",
+              "text": "INSERT INTO dbo.invalid_records (table_name, raw_data, error, source, created_at) SELECT 'hired_employees', CONCAT('{\"id\":', COALESCE(CAST(s.id AS NVARCHAR(20)),'null'), ',\"name\":\"', COALESCE(s.name,''), '\",\"datetime\":\"', COALESCE(s.[datetime],''), '\",\"department_id\":', COALESCE(CAST(s.department_id AS NVARCHAR(20)),'null'), ',\"job_id\":', COALESCE(CAST(s.job_id AS NVARCHAR(20)),'null'), '}'), CASE WHEN s.id IS NULL THEN 'missing id' WHEN s.name IS NULL OR LTRIM(RTRIM(s.name))='' THEN 'missing name' WHEN s.[datetime] IS NULL THEN 'missing datetime' WHEN s.department_id IS NULL THEN 'missing department_id' WHEN s.job_id IS NULL THEN 'missing job_id' WHEN NOT EXISTS (SELECT 1 FROM dbo.departments d WHERE d.id = s.department_id) THEN 'department_id not found in departments' WHEN NOT EXISTS (SELECT 1 FROM dbo.jobs j WHERE j.id = s.job_id) THEN 'job_id not found in jobs' ELSE 'id already exists' END, 'adf_pipeline', GETUTCDATE() FROM dbo.stg_hired_employees s WHERE NOT (s.id IS NOT NULL AND s.name IS NOT NULL AND LTRIM(RTRIM(s.name)) <> '' AND s.[datetime] IS NOT NULL AND s.department_id IS NOT NULL AND s.job_id IS NOT NULL AND EXISTS (SELECT 1 FROM dbo.departments d WHERE d.id = s.department_id) AND EXISTS (SELECT 1 FROM dbo.jobs j WHERE j.id = s.job_id) AND NOT EXISTS (SELECT 1 FROM dbo.hired_employees h WHERE h.id = s.id))"
+            }
+          ],
+          "scriptBlockExecutionTimeout": "01:00:00"
+        },
+        "comment": "Nota: sigue sin validar formato ISO-8601 de datetime (mismo límite que ya conocías al elegir Copy Activity) — solo valida campos requeridos + integridad referencial + duplicados."
+      }
+    ],
+    "annotations": ["challenge-1", "data-ingestion", "direct-copy-to-sql", "v2-staging"]
+  }
+}

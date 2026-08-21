@@ -1,0 +1,10 @@
+{
+  "name": "ls_datalake_gen2",
+  "properties": {
+    "type": "AzureBlobFS",
+    "description": "Sin accountKey ni servicePrincipal: ADF usa automáticamente su Managed Identity (asignada como System-assigned al crear la Data Factory). Requiere el rol 'Storage Blob Data Contributor' sobre esta cuenta de Data Lake — ver infra/azure-deploy.sh o los pasos que te di para asignarlo por CLI.",
+    "typeProperties": {
+      "url": "https://<TU_DATALAKE_ACCOUNT>.dfs.core.windows.net"
+    }
+  }
+}

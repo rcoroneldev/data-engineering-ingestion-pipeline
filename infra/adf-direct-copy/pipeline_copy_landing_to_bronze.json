@@ -1,0 +1,39 @@
+{
+  "name": "pl_copy_landing_to_bronze",
+  "properties": {
+    "description": "Copia byte a byte (sin parsear ni validar) los 3 CSV desde el contenedor 'landing' de Blob Storage hacia las carpetas por tabla en 'bronze' del Data Lake Gen2. Esta es la capa Bronze de la arquitectura medallion: datos crudos, en formato original, tal como llegaron. La validación/transformación ocurre después, en el notebook de Databricks (infra/databricks/challenge1_full_solution.py) que lee justamente de estas rutas Bronze.",
+    "activities": [
+      {
+        "name": "CopyDepartmentsToBronze",
+        "type": "Copy",
+        "inputs": [{ "referenceName": "ds_landing_departments_binary", "type": "DatasetReference" }],
+        "outputs": [{ "referenceName": "ds_bronze_departments_binary", "type": "DatasetReference" }],
+        "typeProperties": {
+          "source": { "type": "BinarySource" },
+          "sink": { "type": "BinarySink" }
+        }
+      },
+      {
+        "name": "CopyJobsToBronze",
+        "type": "Copy",
+        "inputs": [{ "referenceName": "ds_landing_jobs_binary", "type": "DatasetReference" }],
+        "outputs": [{ "referenceName": "ds_bronze_jobs_binary", "type": "DatasetReference" }],
+        "typeProperties": {
+          "source": { "type": "BinarySource" },
+          "sink": { "type": "BinarySink" }
+        }
+      },
+      {
+        "name": "CopyHiredEmployeesToBronze",
+        "type": "Copy",
+        "inputs": [{ "referenceName": "ds_landing_hired_employees_binary", "type": "DatasetReference" }],
+        "outputs": [{ "referenceName": "ds_bronze_hired_employees_binary", "type": "DatasetReference" }],
+        "typeProperties": {
+          "source": { "type": "BinarySource" },
+          "sink": { "type": "BinarySink" }
+        }
+      }
+    ],
+    "annotations": ["challenge-1", "data-ingestion", "landing-to-bronze"]
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "name": "ds_landing_departments_csv",
+  "properties": {
+    "type": "DelimitedText",
+    "linkedServiceName": { "referenceName": "ls_landing_blob", "type": "LinkedServiceReference" },
+    "typeProperties": {
+      "location": { "type": "AzureBlobStorageLocation", "container": "landing", "fileName": "departments.csv" },
+      "columnDelimiter": ",",
+      "firstRowAsHeader": false
+    },
+    "schema": [
+      { "name": "Prop_0", "type": "String" },
+      { "name": "Prop_1", "type": "String" }
+    ]
+  }
+}

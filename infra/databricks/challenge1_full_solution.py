@@ -365,7 +365,112 @@ def build_gold_layer(spark, year_filter: int = YEAR_FILTER):
 
 # COMMAND ----------
 
-# MAGIC %md ## 7. Run it
+# MAGIC %md
+# MAGIC ## 7. Sincronizar Silver → Azure SQL Database
+# MAGIC
+# MAGIC Objetivo: dejar `departments`, `jobs` y `hired_employees` de la capa
+# MAGIC Silver (ya validados) disponibles en Azure SQL Database, para que una
+# MAGIC herramienta de visualización (Power BI, etc.) se conecte ahí y arme
+# MAGIC dashboards — sin que Power BI necesite hablar con Delta Lake
+# MAGIC directamente.
+# MAGIC
+# MAGIC **Decisión de diseño: anti-join en vez de TRUNCATE.**
+# MAGIC El conector JDBC de Spark soporta `.option("truncate", "true")` para
+# MAGIC vaciar la tabla antes de escribir sin perder su schema — pero
+# MAGIC `TRUNCATE TABLE` en SQL Server **falla** si existe una Foreign Key
+# MAGIC apuntando a esa tabla, sin importar si la tabla que referencia está
+# MAGIC vacía o no. Como `hired_employees` tiene FK reales hacia
+# MAGIC `departments`/`jobs` (creadas por SQLAlchemy en Challenge #1),
+# MAGIC truncar cualquiera de las tres rompería el pipeline.
+# MAGIC
+# MAGIC En su lugar, se usa el mismo patrón idempotente que ya usa
+# MAGIC `restore_table(..., mode="append")`: se leen los `id` que YA existen
+# MAGIC en Azure SQL, se calculan solo las filas nuevas de Silver
+# MAGIC (`left_anti` join), y se insertan solo esas — sin duplicar, sin
+# MAGIC romper constraints, y seguro de correr repetidas veces (una segunda
+# MAGIC corrida no inserta nada si no hay filas nuevas).
+
+# COMMAND ----------
+
+dbutils.widgets.text("sql_server", "<TU_SQL_SERVER>", "Azure SQL logical server (sin .database.windows.net)")
+dbutils.widgets.text("sql_database", "globant", "Azure SQL database name")
+dbutils.widgets.text("sql_user", "globantadmin", "Azure SQL admin user")
+
+SQL_SERVER = dbutils.widgets.get("sql_server")
+SQL_DATABASE = dbutils.widgets.get("sql_database")
+SQL_USER = dbutils.widgets.get("sql_user")
+
+# La contraseña NUNCA en texto plano en el notebook - se lee del mismo
+# Secret Scope ya creado (infra/onprem-vm o el que armaste por CLI:
+# databricks secrets create-scope --scope globant-scope). Agrégala con:
+#   databricks secrets put --scope globant-scope --key sql-admin-password --string-value "$SQL_ADMIN_PASSWORD"
+SQL_PASSWORD = dbutils.secrets.get(scope="globant-scope", key="sql-admin-password")
+
+JDBC_URL = (
+    f"jdbc:sqlserver://{SQL_SERVER}.database.windows.net:1433;"
+    f"database={SQL_DATABASE};"
+    "encrypt=true;trustServerCertificate=false;"
+    "hostNameInCertificate=*.database.windows.net;loginTimeout=30;"
+)
+
+# COMMAND ----------
+
+def sync_table_to_sql(spark, delta_path: str, sql_table: str, id_col: str = "id",
+                       drop_cols: list = None) -> dict:
+    """
+    Lee una tabla Delta de Silver e inserta en Azure SQL SOLO las filas
+    cuyo id todavía no existe ahí (anti-join). Devuelve conteos para
+    poder loguear/verificar, igual que el resto de las funciones del
+    notebook.
+    """
+    source_df = spark.read.format("delta").load(delta_path)
+    if drop_cols:
+        source_df = source_df.drop(*drop_cols)
+
+    try:
+        existing_ids = (
+            spark.read.format("jdbc")
+            .option("url", JDBC_URL)
+            .option("dbtable", sql_table)
+            .option("user", SQL_USER)
+            .option("password", SQL_PASSWORD)
+            .load()
+            .select(id_col)
+        )
+        to_insert = source_df.join(existing_ids, on=id_col, how="left_anti")
+    except Exception:
+        # La tabla en Azure SQL está vacía o aún no existe con esa forma -> insertar todo
+        to_insert = source_df
+
+    row_count = to_insert.count()
+    if row_count > 0:
+        (to_insert.write.format("jdbc")
+            .option("url", JDBC_URL)
+            .option("dbtable", sql_table)
+            .option("user", SQL_USER)
+            .option("password", SQL_PASSWORD)
+            .mode("append")
+            .save())
+
+    return {"table": sql_table, "silver_rows": source_df.count(), "newly_inserted": row_count}
+
+
+def sync_silver_to_azure_sql(spark) -> list:
+    # Orden importa: padres (departments, jobs) antes que el hijo
+    # (hired_employees), por las Foreign Keys reales en Azure SQL.
+    results = [
+        sync_table_to_sql(spark, f"{SILVER}/departments", "departments"),
+        sync_table_to_sql(spark, f"{SILVER}/jobs", "jobs"),
+        sync_table_to_sql(spark, f"{SILVER}/hired_employees", "hired_employees",
+                           drop_cols=["hire_ts"]),  # columna derivada, no existe en la tabla SQL real
+    ]
+    for r in results:
+        print(f"[{r['table']}] Silver: {r['silver_rows']} filas · Insertadas en Azure SQL: {r['newly_inserted']}")
+    return results
+
+# COMMAND ----------
+
+# MAGIC %md ## 8. Run it
 
 # COMMAND ----------
 
@@ -398,6 +503,10 @@ display(hires_by_quarter_df)
 # COMMAND ----------
 
 display(above_average_df)
+
+# COMMAND ----------
+
+sync_results = sync_silver_to_azure_sql(spark_session)
 
 # COMMAND ----------
 
