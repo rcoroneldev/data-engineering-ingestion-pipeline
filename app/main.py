@@ -1,5 +1,5 @@
 """
-Globant Data Engineering Challenge - Challenge #1: Data Ingestion & API
+Globant Data Engineering Challenge : Data Ingestion & API
 
 Design decision - separate endpoints per table (vs. one generic endpoint):
   Each table has different validation rules (e.g. hired_employees needs

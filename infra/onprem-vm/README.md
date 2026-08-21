@@ -1,4 +1,4 @@
-# On-Premise Source: VM + SQL Server 2019 (pendiente — dejar para el final por costo)
+# On-Premise Source: VM + SQL Server 2019 (pendiente por el costo excesivo)
 
 Este documento completa la pieza "On-Premise" del diagrama de arquitectura
 original: una VM con SQL Server 2019 actuando como el sistema fuente, del
@@ -8,11 +8,6 @@ cual Data Factory extrae los datos vía un Self-Hosted Integration Runtime
 **Decisión de diseño confirmada:** Self-Hosted Integration Runtime (no IP
 pública + puerto 1433 abierto) — más seguro, más realista para simular un
 origen on-premise real.
-
-**Costo:** este es el recurso más caro del proyecto completo. Créalo al
-final, úsalo el tiempo mínimo necesario para la demo/entrevista, y
-desalócalo (`az vm deallocate`, no solo `stop` desde el SO) apenas termines
-— una VM desalocada no cobra cómputo, solo el disco (centavos).
 
 ---
 

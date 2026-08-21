@@ -1,4 +1,4 @@
-# Azure Architecture (Bonus Track)
+# Azure Architecture
 
 This document maps the challenge's local PoC onto the Azure architecture
 shown in the diagram: **Data Ingestion → Data Processing → Data Storage →
@@ -18,61 +18,3 @@ Data Visualization**, plus cross-cutting DevOps/Key Vault/Monitor.
 | Azure DevOps | Azure DevOps Pipelines | `.azure-pipelines/azure-pipelines.yml` — test → build (`az acr build`) → deploy (`az containerapp update`) on every push to `main`. |
 | Azure Key Vault | Key Vault | `infra/azure-deploy.sh` provisions a vault and stores the SQL admin password and storage connection string as secrets (RBAC-authorized). |
 | Azure Monitor | Application Insights | `app/main.py` calls `configure_azure_monitor()` on startup when `APPLICATIONINSIGHTS_CONNECTION_STRING` is set — traces every request and the invalid-record rejection rate, no-op locally. |
-
-## What changed in the codebase to support this
-
-- **`app/storage_backend.py`** (new) — pluggable storage interface with
-  `LocalFilesystemBackend` and `AzureBlobBackend` implementations.
-  `app/backup.py` was refactored to go through this interface, so AVRO
-  backup/restore works identically whether `STORAGE_BACKEND=local` (default,
-  what Challenge #1's tests use) or `STORAGE_BACKEND=azure`.
-- **`app/database.py`** — `DATABASE_URL` now documents the Azure SQL
-  connection string form (`mssql+pyodbc://...`) alongside SQLite/Postgres.
-  No SQLAlchemy model changes needed — Azure SQL is just another SQL
-  backend.
-- **`app/main.py`** — optional Application Insights wiring, inert unless
-  `APPLICATIONINSIGHTS_CONNECTION_STRING` is set.
-- **`Dockerfile.azure`** (new) — adds the ODBC Driver 18 for SQL Server
-  (required by `pyodbc`/Azure SQL) on top of the base image; the local
-  `Dockerfile`/`docker-compose.yml` from Challenge #1 are untouched.
-- **`requirements-azure.txt`** (new) — `azure-storage-blob`, `azure-identity`,
-  `pyodbc`, `azure-monitor-opentelemetry`, kept separate from the base
-  `requirements.txt` so local/Docker Compose setups stay lightweight.
-
-## Deploying
-
-```bash
-az login
-export SQL_ADMIN_PASSWORD="<a strong password>"
-./infra/azure-deploy.sh
-```
-
-Provisions, in order: resource group → ACR (+ builds `Dockerfile.azure`) →
-Blob Storage (`landing`/`backups`/`logs`) → ADLS Gen2 (`bronze`/`silver`/`gold`)
-→ Azure SQL (serverless, auto-pause) → Key Vault → Log Analytics →
-Application Insights → Container Apps environment → the Container App itself
-(with a system-assigned managed identity granted `Storage Blob Data
-Contributor`, so no storage keys sit in app settings).
-
-After that, import `infra/adf/*.json` into a Data Factory instance and
-`infra/databricks/bronze_to_silver_gold.py` into a Databricks Repo to wire
-up the processing side.
-
-## Honest caveats
-
-- `infra/azure-deploy.sh`, the ADF pipeline/trigger JSON, and the Databricks
-  notebooks are written correctly against their respective APIs/schemas, but
-  the **Azure-specific parts** (ADLS Gen2 paths, ADF triggers, Delta/AVRO
-  I/O against real cloud storage) were **not run against live Azure
-  resources** — this sandbox has no network access to `*.azure.com`/
-  `*.windows.net`/Maven Central (where the Delta Lake jar lives). Treat
-  those parts as a strong starting point, not a guarantee-free deployment.
-- The **validation, batch-ingestion, backup/restore, and Gold-aggregation
-  logic** in `challenge1_full_solution.py` WAS actually executed — with a
-  local PySpark session, real Parquet in place of Delta/AVRO (both need
-  jars unreachable from this sandbox; Databricks provides them natively) —
-  against your real CSV files. Results matched the FastAPI/pydantic
-  migration script exactly: 12/12 departments, 183/183 jobs, 1929/1999
-  hired_employees valid (70 rejected), and the Gold quarter-pivot summed to
-  exactly the 2021 valid-row count (1643), confirming no rows were lost or
-  duplicated in the transforms.
