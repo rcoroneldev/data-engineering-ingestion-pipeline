@@ -1,4 +1,4 @@
-# Globant Data Engineering Challenge : Data Ingestion & API
+# Data Engineering Challenge : Data Ingestion & API
 
 A proof of concept that migrates historical CSV data into a SQL database and
 exposes a REST API for ongoing batch ingestion, validation, and AVRO
