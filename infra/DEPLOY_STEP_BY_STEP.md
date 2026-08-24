@@ -317,12 +317,4 @@ az group delete --name "$RESOURCE_GROUP" --yes --no-wait
 | `pyodbc` falla al conectar a SQL | Firewall de SQL Server no permite la IP | Revisa el Paso 4, la regla `AllowAzureServices` |
 
 ---
-
-## Alternativa: correr todo de un solo golpe
-
-Una vez que entiendes cada paso, `infra/azure-deploy.sh` hace exactamente
-esto mismo automatizado:
-```bash
-export SQL_ADMIN_PASSWORD="TuPasswordSegura123!"
-./infra/azure-deploy.sh
 ```
